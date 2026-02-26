@@ -12,6 +12,7 @@ const __dirname = dirname(__filename);
 
 const app = express();
 const db = new Database(join(__dirname, 'contacts.db'));
+db.exec('PRAGMA journal_mode = WAL');
 
 // WhatsApp Client Setup
 const client = new Client({
@@ -59,6 +60,10 @@ client.on('disconnected', (reason) => {
 client.initialize().catch(err => console.error('Failed to initialize WhatsApp client:', err));
 
 app.use(express.json());
+app.use((req, res, next) => {
+    console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+    next();
+});
 
 // Initialize Database
 db.exec(`
@@ -116,6 +121,7 @@ app.get('/api/whatsapp/groups', (req, res) => {
         const groups = db.prepare("SELECT * FROM created_groups ORDER BY created_at DESC").all();
         res.json(groups);
     } catch (error) {
+        console.error('API Request Error:', error);
         res.status(500).json({ error: (error as Error).message });
     }
 });
@@ -136,6 +142,7 @@ app.get('/api/whatsapp/chats', async (req, res) => {
         }));
         res.json(recentChats);
     } catch (error) {
+        console.error('API Request Error:', error);
         res.status(500).json({ error: (error as Error).message });
     }
 });
@@ -148,6 +155,7 @@ app.post('/api/whatsapp/logout', async (req, res) => {
         connectedUser = null;
         res.json({ success: true });
     } catch (error) {
+        console.error('API Request Error:', error);
         res.status(500).json({ error: (error as Error).message });
     }
 });
@@ -223,6 +231,7 @@ app.get('/api/contacts', (req, res) => {
         const contacts = db.prepare('SELECT * FROM contacts ORDER BY created_at ASC').all();
         res.json(contacts);
     } catch (error) {
+        console.error('API Request Error:', error);
         res.status(500).json({ error: (error as Error).message });
     }
 });
@@ -250,6 +259,7 @@ app.post('/api/contacts/verify', (req, res) => {
 
         res.json(results);
     } catch (error) {
+        console.error('API Request Error:', error);
         res.status(500).json({ error: (error as Error).message });
     }
 });
@@ -271,6 +281,7 @@ app.post('/api/contacts/sync', (req, res) => {
         sync(contacts);
         res.json({ success: true, count: contacts.length });
     } catch (error) {
+        console.error('API Request Error:', error);
         res.status(500).json({ error: (error as Error).message });
     }
 });
@@ -280,6 +291,7 @@ app.delete('/api/contacts', (req, res) => {
         db.prepare('DELETE FROM contacts').run();
         res.json({ success: true });
     } catch (error) {
+        console.error('DELETE Error:', error);
         res.status(500).json({ error: (error as Error).message });
     }
 });
@@ -290,6 +302,7 @@ app.post('/api/contacts', (req, res) => {
         db.prepare('INSERT INTO contacts (id, name, phone) VALUES (?, ?, ?)').run(id, name, phone);
         res.json({ success: true });
     } catch (error) {
+        console.error('API Request Error:', error);
         res.status(500).json({ error: (error as Error).message });
     }
 });
@@ -300,6 +313,7 @@ app.put('/api/contacts/:id', (req, res) => {
         db.prepare('UPDATE contacts SET name = ?, phone = ? WHERE id = ?').run(name, phone, req.params.id);
         res.json({ success: true });
     } catch (error) {
+        console.error('API Request Error:', error);
         res.status(500).json({ error: (error as Error).message });
     }
 });
@@ -309,6 +323,7 @@ app.delete('/api/contacts/:id', (req, res) => {
         db.prepare('DELETE FROM contacts WHERE id = ?').run(req.params.id);
         res.json({ success: true });
     } catch (error) {
+        console.error('Error deleting contact id:', error);
         res.status(500).json({ error: (error as Error).message });
     }
 });

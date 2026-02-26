@@ -60,7 +60,7 @@ export default function App() {
 
   // --- Persistence ---
   useEffect(() => {
-    fetch('/api/contacts')
+    fetch("/api/contacts")
       .then(res => res.json())
       .then(data => {
         setContacts(data);
@@ -73,14 +73,20 @@ export default function App() {
       });
 
     const fetchGroups = () => {
-      fetch('/api/whatsapp/groups')
+      fetch("/api/whatsapp/groups")
         .then(res => res.json())
-        .then(data => setCreatedGroups(data))
+        .then(data => {
+          if (Array.isArray(data)) {
+            setCreatedGroups(data);
+          } else if (data && data.groups && Array.isArray(data.groups)) {
+            setCreatedGroups(data.groups);
+          }
+        })
         .catch(() => { });
     };
 
     const fetchChats = () => {
-      fetch('/api/whatsapp/chats')
+      fetch("/api/whatsapp/chats")
         .then(res => res.json())
         .then(data => {
           if (Array.isArray(data)) setWhatsappChats(data);
@@ -93,12 +99,12 @@ export default function App() {
 
     // Check WhatsApp status every 2 seconds
     const statusInterval = setInterval(() => {
-      fetch('/api/whatsapp/status')
+      fetch("/api/whatsapp/status")
         .then(res => res.json())
         .then(status => {
           setWsStatus(status);
           if (status.hasQR && !status.ready) {
-            fetch('/api/whatsapp/qr')
+            fetch("/api/whatsapp/qr")
               .then(res => res.json())
               .then(data => setWsQR(data.qr))
               .catch(() => { });
@@ -121,7 +127,7 @@ export default function App() {
   const logoutWhatsApp = async () => {
     if (!window.confirm("Are you sure you want to disconnect WhatsApp?")) return;
     try {
-      await fetch('/api/whatsapp/logout', { method: 'POST' });
+      await fetch("/api/whatsapp/logout", { method: "POST" });
     } catch (err) {
       console.error('Logout failed:', err);
     }
@@ -133,9 +139,9 @@ export default function App() {
 
     setIsCreatingGroup(true);
     try {
-      const res = await fetch('/api/whatsapp/create-group', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const res = await fetch("/api/whatsapp/create-group", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ groupName })
       });
       const data = await res.json();
@@ -149,9 +155,15 @@ export default function App() {
         }
 
         // Refresh groups list
-        fetch('/api/whatsapp/groups')
+        fetch("/api/whatsapp/groups")
           .then(res => res.json())
-          .then(data => setCreatedGroups(data))
+          .then(data => {
+            if (Array.isArray(data)) {
+              setCreatedGroups(data);
+            } else if (data && data.groups && Array.isArray(data.groups)) {
+              setCreatedGroups(data.groups);
+            }
+          })
           .catch(() => { });
       } else {
         alert(`Creation Failed: ${data.error}`);
@@ -166,9 +178,9 @@ export default function App() {
   const syncToBackend = async (data: Contact[]) => {
     setIsSyncing(true);
     try {
-      await fetch('/api/contacts/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      await fetch("/api/contacts/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
       setLastSynced(new Date());
@@ -182,7 +194,7 @@ export default function App() {
   const verifyAllContacts = async () => {
     setIsVerifying(true);
     try {
-      const res = await fetch('/api/contacts/verify', { method: 'POST' });
+      const res = await fetch("/api/contacts/verify", { method: "POST" });
       const results = await res.json();
       setContacts(results);
     } catch (err) {
@@ -224,15 +236,38 @@ export default function App() {
   };
 
   const clearAllContacts = async () => {
+    console.log('CLEAR ALL BUTTON CLICKED');
     if (!window.confirm('Are you sure you want to delete all contacts? This cannot be undone.')) return;
 
     setIsSyncing(true);
     try {
-      await fetch('/api/contacts', { method: 'DELETE' });
-      setContacts([]);
-      setLastSynced(new Date());
+      console.log('Attempting to clear contacts...');
+      console.log('Stage 1: Sending DELETE request...');
+      const response = await fetch("/api/contacts", {
+        method: "DELETE",
+        headers: { "Accept": "application/json" }
+      });
+
+      console.log('Stage 2: Response received, status:', response.status);
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Server responded with ${response.status}: ${errorText}`);
+      }
+
+      console.log('Stage 3: Parsing JSON...');
+      const data = await response.json();
+      console.log('Stage 4: JSON parsed:', data);
+
+      if (data.success) {
+        setContacts([]);
+        setLastSynced(new Date());
+        alert("All contacts cleared successfully!");
+      } else {
+        alert("Server failed to clear contacts: " + (data.error || "Unknown error"));
+      }
     } catch (err) {
-      console.error('Failed to clear contacts:', err);
+      console.error("Critical Clear Error:", err);
+      alert("Error: " + (err instanceof Error ? err.message : String(err)));
     } finally {
       setIsSyncing(false);
     }

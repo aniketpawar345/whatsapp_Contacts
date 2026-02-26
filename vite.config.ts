@@ -18,12 +18,12 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         '/api': {
-          target: 'http://localhost:3001',
+          target: 'http://127.0.0.1:3001',
           changeOrigin: true,
         },
       },
       watch: {
-        ignored: ['**/.wwebjs_auth/**', '**/.wwebjs_cache/**', '**/contacts.db**'],
+        ignored: ['**/.wwebjs_auth/**', '**/.wwebjs_cache/**', '**/contacts.db**', '**/server.ts', '**/api/**'],
       },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

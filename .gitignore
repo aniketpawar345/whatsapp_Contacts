@@ -1,4 +1,9 @@
-node_modules/
+node_modules
+.webjs_auth
+.webjs_cache
+*.db
+*.db-shm
+*.db-wal
 build/
 dist/
 coverage/
@@ -6,5 +11,3 @@ coverage/
 *.log
 .env*
 !.env.example
-.wwebjs_auth/
-contacts.db*
