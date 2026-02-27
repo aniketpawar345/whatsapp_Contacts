@@ -1,18 +1,4 @@
-import Database from 'better-sqlite3';
-import { join } from 'path';
-
-const db = new Database(join(process.cwd(), 'contacts.db'));
-
-// Ensure table exists
-db.exec(`
-  CREATE TABLE IF NOT EXISTS contacts (
-    id TEXT PRIMARY KEY,
-    name TEXT,
-    phone TEXT,
-    status TEXT DEFAULT 'pending',
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-  )
-`);
+import db from '../lib/db';
 
 export default function handler(req, res) {
     const { method } = req;

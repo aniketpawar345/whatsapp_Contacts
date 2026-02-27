@@ -1,7 +1,4 @@
-import Database from 'better-sqlite3';
-import { join } from 'path';
-
-const db = new Database(join(process.cwd(), 'contacts.db'));
+import db from '../lib/db';
 
 export default function handler(req, res) {
     if (req.method !== 'POST') {

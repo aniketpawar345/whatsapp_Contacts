@@ -58,7 +58,32 @@ export default function App() {
   const [whatsappChats, setWhatsappChats] = useState<any[]>([]);
   const [groupCreated, setGroupCreated] = useState(false);
 
-  // --- Persistence ---
+  // --- Persistence with Debouncing ---
+  const syncTimerRef = useRef<any>(null);
+
+  const fetchChats = () => {
+    if (!wsStatus.ready) return;
+    fetch("/api/whatsapp/chats")
+      .then(res => res.json())
+      .then(data => {
+        if (Array.isArray(data)) setWhatsappChats(data);
+      })
+      .catch(() => { });
+  };
+
+  const fetchGroups = () => {
+    fetch("/api/whatsapp/groups")
+      .then(res => res.json())
+      .then(data => {
+        if (Array.isArray(data)) {
+          setCreatedGroups(data);
+        } else if (data && data.groups && Array.isArray(data.groups)) {
+          setCreatedGroups(data.groups);
+        }
+      })
+      .catch(() => { });
+  };
+
   useEffect(() => {
     fetch("/api/contacts")
       .then(res => res.json())
@@ -72,37 +97,22 @@ export default function App() {
         setLoading(false);
       });
 
-    const fetchGroups = () => {
-      fetch("/api/whatsapp/groups")
-        .then(res => res.json())
-        .then(data => {
-          if (Array.isArray(data)) {
-            setCreatedGroups(data);
-          } else if (data && data.groups && Array.isArray(data.groups)) {
-            setCreatedGroups(data.groups);
-          }
-        })
-        .catch(() => { });
-    };
-
-    const fetchChats = () => {
-      fetch("/api/whatsapp/chats")
-        .then(res => res.json())
-        .then(data => {
-          if (Array.isArray(data)) setWhatsappChats(data);
-        })
-        .catch(() => { });
-    };
-
     fetchGroups();
     fetchChats();
 
-    // Check WhatsApp status every 2 seconds
+    // Check WhatsApp status every 3 seconds (slightly slower to be gentle)
     const statusInterval = setInterval(() => {
       fetch("/api/whatsapp/status")
         .then(res => res.json())
         .then(status => {
-          setWsStatus(status);
+          setWsStatus(prev => {
+            // Only fetch chats if we just became ready or periodically
+            if (status.ready && !prev.ready) {
+              fetchChats();
+            }
+            return status;
+          });
+
           if (status.hasQR && !status.ready) {
             fetch("/api/whatsapp/qr")
               .then(res => res.json())
@@ -111,23 +121,29 @@ export default function App() {
           } else {
             setWsQR(null);
           }
-
-          if (status.ready) {
-            fetchChats();
-          }
         })
         .catch(() => { });
 
       fetchGroups();
-    }, 2000);
+    }, 3000);
 
-    return () => clearInterval(statusInterval);
-  }, []);
+    // Periodically refresh chats (every 20 seconds) 
+    const chatsInterval = setInterval(() => {
+      if (wsStatus.ready) fetchChats();
+    }, 20000);
+
+    return () => {
+      clearInterval(statusInterval);
+      clearInterval(chatsInterval);
+    };
+  }, [wsStatus.ready]);
 
   const logoutWhatsApp = async () => {
     if (!window.confirm("Are you sure you want to disconnect WhatsApp?")) return;
     try {
       await fetch("/api/whatsapp/logout", { method: "POST" });
+      setWsStatus({ ready: false, hasQR: false });
+      setWhatsappChats([]);
     } catch (err) {
       console.error('Logout failed:', err);
     }
@@ -148,28 +164,12 @@ export default function App() {
       if (data.success) {
         setGroupCreated(true);
         setTimeout(() => setGroupCreated(false), 8000);
-
-        // Show detailed results if available
-        if (data.participantsCount < contacts.length) {
-          console.log("Group created, but some participants were skipped:", data.fullResponse);
-        }
-
-        // Refresh groups list
-        fetch("/api/whatsapp/groups")
-          .then(res => res.json())
-          .then(data => {
-            if (Array.isArray(data)) {
-              setCreatedGroups(data);
-            } else if (data && data.groups && Array.isArray(data.groups)) {
-              setCreatedGroups(data.groups);
-            }
-          })
-          .catch(() => { });
+        fetchGroups();
       } else {
-        alert(`Creation Failed: ${data.error}`);
+        alert(`Creation Failed: ${data.error || 'Unknown error'}`);
       }
     } catch (err) {
-      alert("Failed to create group. Make sure WhatsApp is connected.");
+      alert("Failed to create group. Database or Connectivity Error.");
     } finally {
       setIsCreatingGroup(false);
     }
@@ -178,11 +178,12 @@ export default function App() {
   const syncToBackend = async (data: Contact[]) => {
     setIsSyncing(true);
     try {
-      await fetch("/api/contacts/sync", {
+      const res = await fetch("/api/contacts/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
+      if (!res.ok) throw new Error(`Status ${res.status}`);
       setLastSynced(new Date());
     } catch (err) {
       console.error('Failed to sync contacts:', err);
@@ -191,14 +192,23 @@ export default function App() {
     }
   };
 
+  const debouncedSync = (data: Contact[]) => {
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      syncToBackend(data);
+    }, 1000); // 1 second debounce
+  };
+
   const verifyAllContacts = async () => {
     setIsVerifying(true);
     try {
       const res = await fetch("/api/contacts/verify", { method: "POST" });
+      if (!res.ok) throw new Error("Verification failed");
       const results = await res.json();
       setContacts(results);
     } catch (err) {
       console.error('Failed to verify:', err);
+      alert("Verification error: Make sure backend is running.");
     } finally {
       setIsVerifying(false);
     }
@@ -214,7 +224,7 @@ export default function App() {
     };
     const updated = [...contacts, newContact];
     setContacts(updated);
-    syncToBackend(updated);
+    debouncedSync(updated);
   };
 
   const updateContact = (id: string, field: keyof Contact, value: string) => {
@@ -226,14 +236,15 @@ export default function App() {
       return c;
     });
     setContacts(updated);
-    syncToBackend(updated);
+    debouncedSync(updated);
   };
 
   const removeContact = (id: string) => {
     const updated = contacts.filter(c => c.id !== id);
     setContacts(updated);
-    syncToBackend(updated);
+    debouncedSync(updated);
   };
+
 
   const clearAllContacts = async () => {
     console.log('CLEAR ALL BUTTON CLICKED');

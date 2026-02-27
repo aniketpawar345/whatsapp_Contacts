@@ -11,7 +11,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 const app = express();
-const db = new Database(join(__dirname, 'contacts.db'));
+const db = new Database(join(__dirname, 'contacts.db'), { timeout: 5000 });
 db.exec('PRAGMA journal_mode = WAL');
 
 // WhatsApp Client Setup
@@ -47,21 +47,37 @@ client.on('ready', async () => {
 });
 
 client.on('auth_failure', (msg) => {
+    isClientReady = false;
+    qrCodeData = '';
     console.error('AUTHENTICATION FAILURE', msg);
 });
 
 client.on('disconnected', (reason) => {
     isClientReady = false;
     qrCodeData = '';
-    console.log('Client was logged out', reason);
-    // client.initialize(); // Sometimes it's better to manual restart or handle as needed
+    connectedUser = null;
+    console.log('Client was logged out or browser crashed:', reason);
+
+    // Try to re-initialize after a short delay to keep the service alive
+    setTimeout(() => {
+        console.log('Attempting to re-initialize WhatsApp client...');
+        client.initialize().catch(err => console.error('Re-init failed:', err));
+    }, 5000);
 });
 
-client.initialize().catch(err => console.error('Failed to initialize WhatsApp client:', err));
+console.log('Initializing WhatsApp client...');
+client.initialize().catch(err => {
+    console.error('CRITICAL: Initial WhatsApp initialization failed:', err);
+    isClientReady = false;
+});
 
 app.use(express.json());
 app.use((req, res, next) => {
-    console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+    const start = Date.now();
+    res.on('finish', () => {
+        const duration = Date.now() - start;
+        console.log(`[${new Date().toISOString()}] ${req.method} ${req.url} - ${res.statusCode} (${duration}ms)`);
+    });
     next();
 });
 
@@ -92,6 +108,10 @@ try {
     // Column already exists, ignore error
 }
 
+app.get("/", (req, res) => {
+    res.send("Backend is working fine ✅");
+});
+
 // API Endpoints
 app.get('/api/whatsapp/status', (req, res) => {
     res.json({
@@ -106,7 +126,8 @@ app.get('/api/whatsapp/qr', async (req, res) => {
         return res.status(400).json({ error: 'Client is already ready' });
     }
     if (!qrCodeData) {
-        return res.status(404).json({ error: 'QR not generated yet. Please wait.' });
+        // Return 200 instead of 404 to avoid "Failed to load resource" console noise
+        return res.status(200).json({ qr: null, message: 'QR not generated yet. Please wait.' });
     }
     try {
         const url = await qrcode.toDataURL(qrCodeData);
@@ -171,7 +192,7 @@ app.post('/api/whatsapp/create-group', async (req, res) => {
     }
 
     try {
-        const allContacts = db.prepare("SELECT phone FROM contacts").all();
+        const allContacts = db.prepare("SELECT phone FROM contacts").all() as { phone: string }[];
         if (allContacts.length === 0) {
             return res.status(400).json({ error: 'No contacts found. Please add or import contacts first.' });
         }

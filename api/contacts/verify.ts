@@ -1,8 +1,5 @@
-import Database from 'better-sqlite3';
-import { join } from 'path';
+import db from '../lib/db';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
-
-const db = new Database(join(process.cwd(), 'contacts.db'));
 
 export default function handler(req, res) {
     if (req.method !== 'POST') {
